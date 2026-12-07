@@ -75,3 +75,17 @@ table.files{width:100%;border-collapse:collapse;margin-top:18px;font-size:14px}
 .card .fn{font-size:18px;font-weight:600;margin:6px 0 2px;overflow-wrap:anywhere}.card .sz{color:#777;font-size:14px}
 .files .ext{width:56px;height:42px;border-radius:3px;background:#f2f2f2;display:grid;place-items:center;font-size:11px;font-weight:600;color:#666;text-transform:uppercase}
 .r.fixed{cursor:default}
+
+/* ---- phase 3: the picture itself ---- */
+.frame{position:relative}
+.ov{position:absolute;cursor:crosshair}
+.ov .bx{position:absolute;border:2px solid #c8321e;border-radius:2px;background:rgba(200,50,30,.08)}
+.ov .bx.off{border:1px dashed #999;background:none}
+.ov .bx span{position:absolute;left:-2px;top:-20px;background:#c8321e;color:#fff;font-size:11px;font-weight:600;padding:1px 5px;border-radius:2px;white-space:nowrap}
+.ov .bx.off span{background:#999}
+.look{margin-top:8px}
+.scanrow{display:flex;gap:14px;align-items:center;margin:10px 0}
+.btn.ghost{margin-left:0;background:#fff;color:#111;border:1px solid #111}
+.btn:disabled{opacity:.5}
+.idwarn{background:#fbe9e6;color:#b02a17;padding:10px 12px;border-radius:6px;font-size:14px;margin:10px 0}
+.look>.n{font-size:13.5px;color:#666;margin:4px 0}

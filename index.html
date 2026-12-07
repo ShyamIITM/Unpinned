@@ -44,7 +44,7 @@
   <div class="ph">
     <p class="small back" id="backWrap" hidden><button id="back" class="lnk">← All photos</button></p>
     <div class="seg" role="tablist"><button data-v="orig" class="on">Original</button><button data-v="clean">Cleaned</button><button data-v="diff">Difference</button></div>
-    <div class="frame"><img id="img" alt="Your photo"><canvas id="diff" hidden></canvas><video id="vid" controls muted playsinline hidden></video><div id="card" class="card" hidden></div></div>
+    <div class="frame" id="frame"><img id="img" alt="Your photo"><div id="ov" class="ov" hidden></div><canvas id="diff" hidden></canvas><video id="vid" controls muted playsinline hidden></video><div id="card" class="card" hidden></div></div>
     <p id="diffnote" class="small" hidden></p>
     <div class="cap"><b id="fname"></b><span id="fsize"></span></div>
     <div id="proof" class="ok"></div>
@@ -57,6 +57,13 @@
     </div>
     <div class="tools"><label>For <select id="preset"></select></label></div>
     <div id="list"></div>
+    <section id="look" class="look" hidden>
+      <h2>In the picture itself</h2>
+      <p class="n">Hidden data isn't the only thing that can give you away. Unpinned can look at the picture for faces, email addresses, phone numbers, ID and card numbers, number plates and QR codes, and hide them. This also runs on your device. The first check downloads about 30&nbsp;MB of detection files.</p>
+      <p class="scanrow"><button id="scan" class="btn ghost">Check the picture</button><span id="scanStep" class="n"></span></p>
+      <div id="finds"></div>
+      <p id="drawHint" class="n" hidden>To hide anything else, drag a box over it on the picture.</p>
+    </section>
     <label class="chk rn"><input id="rename" type="checkbox"> <span>Rename to <code id="newname"></code><span id="rnwhy" class="n"></span></span></label>
     <div class="f"><span id="count"></span><div><button id="save" class="btn">Download cleaned photo</button></div></div>
     <p class="small"><button id="again" class="lnk">Check other files</button></p>

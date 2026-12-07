@@ -4,7 +4,7 @@
 //     verify(blob): Promise<{ok, html}>, story(after): {text, level}, ext }
 import * as jpeg from "./analyze.js";
 
-const SEVERITY = ["safe", "time", "device", "area", "content", "person", "location"];
+const SEVERITY = ["safe", "time", "device", "area", "content", "visible", "person", "location"];
 export const worse = (a, b) => SEVERITY.indexOf(a) >= SEVERITY.indexOf(b) ? a : b;
 
 export async function sniff(file) {

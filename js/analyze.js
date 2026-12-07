@@ -212,6 +212,7 @@ export const VERDICT = {
   person: { label: "Reveals your name", cls: "bad" },
   device: { label: "Identifies your device", cls: "warn" },
   content: { label: "Contains hidden content", cls: "bad" },
+  visible: { label: "Shows personal details", cls: "bad" },
   time: { label: "Shows only the date and time", cls: "good" },
   safe: { label: "Safe to share", cls: "good" },
 };

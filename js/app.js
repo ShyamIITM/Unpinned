@@ -1,6 +1,7 @@
 import { analyze, VERDICT, PRESETS, MODE_LABEL, applyPreset, saveCustom, savedPreset, rememberPreset, kb } from "./analyze.js";
-import { open, outName, short } from "./files.js";
+import { open, outName, short, worse } from "./files.js";
 import { makeZip } from "./zip.js";
+import { scan, hideAreas } from "./visible.js";
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -55,7 +56,7 @@ $("#bZip").onclick = async () => {
   try {
     const files = [], used = new Set(); let ok = 0;
     for (const [i, d] of docs.entries()) {
-      const blob = await d.build(); if ((await d.verify(blob)).ok) ok++;
+      const blob = await finalBlob(d); if (hiding(d).length || (await d.verify(blob)).ok) ok++;
       let name = outName(d, d.rename ? i + 1 : 0); while (used.has(name)) name = name.replace(/(\.\w+)$/, "-" + i + "$1"); used.add(name);
       files.push({ name, blob });
     }
@@ -77,6 +78,7 @@ function openDetail(d) {
   $("#title").textContent = d.items.length ? `This ${d.noun} has ${n} ${what}.` : `This ${d.noun} has no hidden metadata.`;
   $(".seg").hidden = d.kind === "document";
   $(".seg [data-v=diff]").hidden = d.kind !== "image";
+  renderFinds();
   renderList();
 }
 function renderList() {
@@ -112,7 +114,7 @@ async function update() {
   const changing = d.items.filter(i => i.choice !== "keep").length;
   $("#count").textContent = d.items.length ? `${changing} of ${d.items.length} removed or reduced` : "";
   for (const [k, s] of [["Now", d.story(false)], ["After", d.story(true)]]) {
-    const v = VERDICT[s.level]; $("#v" + k).textContent = v.label; $("#v" + k).className = "verdict " + v.cls; $("#s" + k).textContent = s.text;
+    const lv = pictureLevel(d, k === "After", s.level), v = VERDICT[lv]; $("#v" + k).textContent = v.label; $("#v" + k).className = "verdict " + v.cls; $("#s" + k).textContent = s.text + pictureStory(d, k === "After");
   }
   $("#rename").checked = d.rename;
   const n = docs.length > 1 ? docs.indexOf(d) + 1 : 0;
@@ -122,13 +124,21 @@ async function update() {
   $("#rnwhy").textContent = reveals ? `The name “${d.file.name}” shows when it was made.` : "";
   $("#save").textContent = `Download cleaned ${d.noun}`;
   let blob;
-  try { blob = await d.build(); } catch (e) { if (id === updateId) $("#proof").innerHTML = `<b class="bad-t">Couldn't clean this file:</b> ${esc(e.message)}`; return; }
+  try { blob = await finalBlob(d); } catch (e) { if (id === updateId) $("#proof").innerHTML = `<b class="bad-t">Couldn't clean this file:</b> ${esc(e.message)}`; return; }
   if (id !== updateId) return;
   if (d.cleanUrl) URL.revokeObjectURL(d.cleanUrl);
   d.clean = blob; d.cleanUrl = URL.createObjectURL(blob);
   $("#fsize").textContent = `${kb(d.file.size)} → ${kb(blob.size)}`;
   const v = await d.verify(blob);
-  if (d.kind === "image") {
+  if (d.kind === "image" && hiding(d).length) {
+    const px = await compareHidden(d.file, blob, hiding(d));
+    if (id !== updateId) return;
+    d.px = px;
+    const n = hiding(d).length;
+    $("#proof").innerHTML = px.outsideMax <= 24 && px.outsideVisible === 0
+      ? `<b>Only the ${n === 1 ? "area" : `${n} areas`} you chose ${n === 1 ? "was" : "were"} changed.</b> ${px.inside.toLocaleString("en")} pixels inside ${n === 1 ? "it were" : "them were"} covered. Hiding areas means the picture has to be saved again, so the byte-for-byte check doesn't apply here: elsewhere, pixels differ by at most ${px.outsideMax} of 255 levels, which you can't see. The Difference view shows exactly what changed.`
+      : `<b class="bad-t">The picture changed outside the hidden areas.</b> Please report this.`;
+  } else if (d.kind === "image") {
     const px = await comparePixels(d.origUrl, d.cleanUrl);
     if (id !== updateId) return;
     d.px = px;
@@ -159,6 +169,23 @@ async function comparePixels(u1, u2) {
   for (let i = 0; i < a.data.length; i += 4) if (a.data[i] !== b.data[i] || a.data[i + 1] !== b.data[i + 1] || a.data[i + 2] !== b.data[i + 2]) changed++;
   return { total, changed, a, b };
 }
+// Pixels compared upright, because a picture with hidden areas is saved upright.
+async function compareHidden(orig, clean, boxes) {
+  const get = async b => { const bmp = await createImageBitmap(b), c = new OffscreenCanvas(bmp.width, bmp.height), g = c.getContext("2d"); g.drawImage(bmp, 0, 0); return g.getImageData(0, 0, c.width, c.height); };
+  const [a, b] = await Promise.all([get(orig), get(clean)]);
+  const total = a.width * a.height;
+  if (a.width !== b.width || a.height !== b.height) return { total, changed: total, inside: 0, outsideMax: 255, outsideVisible: total, a, b };
+  const mask = new Uint8Array(total), pad = 2;
+  for (const { box: r } of boxes) for (let y = Math.max(0, Math.floor(r.y) - pad); y < Math.min(a.height, Math.ceil(r.y + r.h) + pad); y++) mask.fill(1, y * a.width + Math.max(0, Math.floor(r.x) - pad), y * a.width + Math.min(a.width, Math.ceil(r.x + r.w) + pad));
+  let inside = 0, outsideMax = 0, outsideVisible = 0, changed = 0;
+  for (let i = 0, p = 0; p < total; i += 4, p++) {
+    const m = Math.max(Math.abs(a.data[i] - b.data[i]), Math.abs(a.data[i + 1] - b.data[i + 1]), Math.abs(a.data[i + 2] - b.data[i + 2]));
+    if (m) changed++;
+    if (mask[p]) inside++;
+    else { if (m > outsideMax) outsideMax = m; if (m > 24) outsideVisible++; }
+  }
+  return { total, changed, inside, outsideMax, outsideVisible, a, b };
+}
 function show(v) {
   cur.view = v;
   document.querySelectorAll(".seg button").forEach(b => b.classList.toggle("on", b.dataset.v === v));
@@ -177,16 +204,97 @@ function show(v) {
     for (let i = 0; i < a.data.length; i += 4) { const d = Math.min(255, 20 * (Math.abs(a.data[i] - b.data[i]) + Math.abs(a.data[i + 1] - b.data[i + 1]) + Math.abs(a.data[i + 2] - b.data[i + 2]))); out.data[i] = d; out.data[i + 1] = d * 0.2; out.data[i + 2] = d * 0.1; out.data[i + 3] = 255; }
     cv.getContext("2d").putImageData(out, 0, 0);
     cv.hidden = false;
-    $("#diffnote").textContent = cur.px.changed ? "Red marks pixels that changed between the original and the cleaned version." : "All black: not a single pixel differs between the original and the cleaned version.";
+    $("#diffnote").textContent = hiding(cur).length ? "Bright areas are the parts you chose to hide. Faint speckles elsewhere come from saving the photo again." : cur.px.changed ? "Red marks pixels that changed between the original and the cleaned version." : "All black: not a single pixel differs between the original and the cleaned version.";
     $("#diffnote").hidden = false;
   } else {
     img.src = v === "clean" ? cur.cleanUrl : cur.origUrl;
     img.hidden = false;
   }
+  placeOverlay();
 }
 document.querySelectorAll(".seg button").forEach(b => b.onclick = () => show(b.dataset.v));
 function download(blob, name) { const a = document.createElement("a"), u = URL.createObjectURL(blob); a.href = u; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 5000); }
 $("#save").onclick = () => cur.clean && download(cur.clean, cur.saveName);
+// ---------- the picture itself ----------
+const hiding = d => (d.finds || []).filter(f => f.on);
+async function finalBlob(d) {
+  const blob = await d.build();
+  return hiding(d).length ? hideAreas(d.file, blob, d.type, hiding(d)) : blob;
+}
+const lower = s => s === "QR code" ? s : s[0].toLowerCase() + s.slice(1);
+function listOf(fs) {
+  const c = {}; for (const f of fs) c[f.label] = (c[f.label] || 0) + 1;
+  const parts = Object.entries(c).map(([l, n]) => n > 1 ? `${n} ${lower(l)}s` : `${/^[aeiou]/i.test(l) ? "an" : "a"} ${lower(l)}`);
+  return parts.length > 1 ? parts.slice(0, -1).join(", ") + " and " + parts.at(-1) : parts[0];
+}
+// What is still readable in the picture counts towards the verdict too.
+function pictureLevel(d, after, level) {
+  for (const f of d.finds || []) if (f.kind !== "area" && !(after && f.on)) level = worse(level, "visible");
+  return level;
+}
+function pictureStory(d, after) {
+  const fs = (d.finds || []).filter(f => f.kind !== "area" && (!after || !f.on));
+  if (!d.finds) return "";
+  if (!fs.length) return after && d.finds.some(f => f.on) ? " The areas you chose are hidden in the picture." : "";
+  return after ? ` Still visible in the picture: ${listOf(fs)}.` : ` The picture itself shows ${listOf(fs)}.`;
+}
+function renderFinds() {
+  const d = cur;
+  $("#look").hidden = d.kind !== "image";
+  $("#scan").hidden = !!d.finds; $("#scanStep").textContent = ""; $("#drawHint").hidden = !d.finds;
+  if (!d.finds) { $("#finds").innerHTML = ""; return; }
+  const idw = d.idHint ? `<p class="idwarn">This looks like an ID document (it mentions “${esc(d.idHint)}”). Think twice before sharing it, and hide the numbers and the photo on it.</p>` : "";
+  $("#finds").innerHTML = idw + (d.finds.length ? d.finds.map((f, i) => `<label class="r${f.on ? " on" : ""}" data-i="${i}"><input type="checkbox"${f.on ? " checked" : ""}><span class="k">${esc(f.label)}</span>
+    <span class="v"><span class="t">${esc(f.text)}</span><span class="n">${f.on ? (["face", "qr", "area"].includes(f.kind) ? "Will be pixelated" : "Will be covered with a black box") : "Left visible"}</span></span></label>`).join("")
+    : `<p class="n">Nothing found: no faces, readable personal details or QR codes. Automatic checks can miss things, so look over the picture yourself.</p>`);
+  $("#finds").querySelectorAll(".r input").forEach(cb => cb.onchange = () => { d.finds[+cb.closest(".r").dataset.i].on = cb.checked; renderFinds(); update(); });
+  placeOverlay();
+}
+$("#scan").onclick = async () => {
+  const d = cur, b = $("#scan"); b.disabled = true;
+  try {
+    const r = await scan(await createImageBitmap(d.file), s => { if (cur === d) $("#scanStep").textContent = s + "…"; });
+    Object.assign(d, { finds: r.found, idHint: r.idHint, scanW: r.width, scanH: r.height });
+  } catch (e) { $("#scanStep").textContent = "The check didn't work in this browser: " + e.message; b.disabled = false; return; }
+  b.disabled = false;
+  if (cur === d) { renderFinds(); update(); }
+};
+function placeOverlay() {
+  const ov = $("#ov"), img = $("#img"), d = cur;
+  if (!d?.finds || img.hidden || d.view !== "orig" || !img.naturalWidth) { ov.hidden = true; return; }
+  const r = img.getBoundingClientRect(), fr = $("#frame").getBoundingClientRect();
+  const s = Math.min(r.width / d.scanW, r.height / d.scanH), w = d.scanW * s, h = d.scanH * s;
+  Object.assign(ov.style, { left: r.left - fr.left + (r.width - w) / 2 + "px", top: r.top - fr.top + (r.height - h) / 2 + "px", width: w + "px", height: h + "px" });
+  ov.dataset.s = s;
+  ov.innerHTML = d.finds.map((f, i) => `<div class="bx${f.on ? "" : " off"}" data-i="${i}" style="left:${f.box.x * s}px;top:${f.box.y * s}px;width:${f.box.w * s}px;height:${f.box.h * s}px"><span>${esc(f.label)}</span></div>`).join("");
+  ov.hidden = false;
+}
+$("#img").addEventListener("load", placeOverlay);
+addEventListener("resize", placeOverlay);
+{ // drag on the picture to mark an area; click a box to switch it on or off
+  const ov = $("#ov"); let start = null, el = null;
+  ov.addEventListener("pointerdown", e => {
+    e.preventDefault();
+    const hit = e.target.closest(".bx");
+    if (hit) { const f = cur.finds[+hit.dataset.i]; f.on = !f.on; renderFinds(); update(); return; }
+    const r = ov.getBoundingClientRect(); start = { x: e.clientX - r.left, y: e.clientY - r.top };
+    el = document.createElement("div"); el.className = "bx"; ov.append(el); ov.setPointerCapture(e.pointerId);
+  });
+  ov.addEventListener("pointermove", e => {
+    if (!start) return;
+    const r = ov.getBoundingClientRect(), x = Math.max(0, Math.min(r.width, e.clientX - r.left)), y = Math.max(0, Math.min(r.height, e.clientY - r.top));
+    Object.assign(el.style, { left: Math.min(x, start.x) + "px", top: Math.min(y, start.y) + "px", width: Math.abs(x - start.x) + "px", height: Math.abs(y - start.y) + "px" });
+  });
+  ov.addEventListener("pointerup", () => {
+    if (!start) return;
+    const s = +ov.dataset.s, b = { x: el.offsetLeft / s, y: el.offsetTop / s, w: el.offsetWidth / s, h: el.offsetHeight / s };
+    start = null; el.remove();
+    if (b.w * s < 6 || b.h * s < 6) return;
+    const n = cur.finds.filter(f => f.kind === "area").length + 1;
+    cur.finds.push({ kind: "area", label: "Your area", text: `Area ${n}, marked by you`, box: b, on: true });
+    renderFinds(); update();
+  });
+}
 $("#back").onclick = () => renderBatch();
 $("#again").onclick = () => { view("start"); $("#file").value = ""; };
 
