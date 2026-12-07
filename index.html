@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Unpinned: see and remove hidden photo data</title>
+<meta name="description" content="See the hidden data inside your photos (location, device, time) and choose what to remove. Runs in your browser; nothing is uploaded.">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="bar"><a class="name" href="./">Unpinned</a><span>Runs in your browser. Your photo is not uploaded.</span></header>
+
+<main id="start" class="start">
+  <h1>See what your photo says about you,<br>and remove what you don't want to share.</h1>
+  <p class="lead">Photos from phones usually carry hidden data: the exact place they were taken, the phone's model and serial number, and the date and time. Unpinned shows you all of it and lets you choose what to keep.</p>
+  <label id="drop" class="drop">
+    <input id="file" type="file" accept="image/jpeg,.jpg,.jpeg" hidden>
+    <strong>Drop a JPEG photo here</strong>
+    <span>or click to choose a file</span>
+  </label>
+  <p class="small"><button id="sample" class="lnk">Try a sample photo</button> &nbsp;·&nbsp; The sample contains made-up location data.</p>
+  <p id="error" class="error" hidden></p>
+  <section class="facts">
+    <div><b>Nothing leaves your device.</b> The file is read and rewritten by this page. You can turn off your internet after it loads and it still works.</div>
+    <div><b>The picture is never re-saved.</b> Only the hidden data is removed. Unpinned proves it by comparing every pixel and fingerprinting the image data.</div>
+    <div><b>You decide.</b> Private details are ticked for you, but you can keep anything you like, such as the date or camera settings.</div>
+  </section>
+</main>
+
+<main id="result" class="w" hidden>
+  <div class="ph">
+    <div class="seg" role="tablist"><button data-v="orig" class="on">Original</button><button data-v="clean">Cleaned</button><button data-v="diff">Difference</button></div>
+    <div class="frame"><img id="img" alt="Your photo"><canvas id="diff" hidden></canvas></div>
+    <p id="diffnote" class="small" hidden></p>
+    <div class="cap"><b id="fname"></b><span id="fsize"></span></div>
+    <div id="proof" class="ok"></div>
+  </div>
+  <div>
+    <h1 id="title"></h1>
+    <p id="sub" class="lead"></p>
+    <div id="list"></div>
+    <div class="f"><span id="count"></span><div><button id="all" class="lnk">Select all</button><button id="save" class="btn">Download cleaned photo</button></div></div>
+    <p class="small"><button id="again" class="lnk">Check another photo</button></p>
+  </div>
+</main>
+
+<footer>Unpinned handles JPEG photos. <a href="https://github.com/ShyamIITM/unpinned">Source code</a></footer>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
