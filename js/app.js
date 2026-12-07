@@ -1,173 +1,130 @@
-import { readSegments, parseExif, allEntries, value, buildClean, imageFingerprint } from "./jpeg.js";
+import { analyze, build, outName, verify, story, VERDICT, PRESETS, MODE_LABEL, applyPreset, saveCustom, savedPreset, rememberPreset, kb, revealingName } from "./analyze.js";
+import { readSegments, imageFingerprint } from "./jpeg.js";
+import { makeZip } from "./zip.js";
 
 const $ = s => document.querySelector(s);
-const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const VIEWS = ["start", "batch", "result", "compare"];
+function view(v) { for (const x of VIEWS) $("#" + x).hidden = x !== v; window.scrollTo(0, 0); }
 
-// Each item the user sees groups one or more raw metadata entries.
-// risk: "high" (location), "mid" (identifies a person or device), "low" (harmless). remove: ticked by default.
-const ITEMS = [
-  { id: "gps", group: "Location", label: "GPS position", risk: "high", remove: true },
-  { id: "altitude", group: "Location", label: "Altitude", risk: "high", remove: true },
-  { id: "direction", group: "Location", label: "Direction", risk: "high", remove: true },
-  { id: "gpstime", group: "Location", label: "GPS time", risk: "high", remove: true },
-  { id: "gpsother", group: "Location", label: "Other GPS data", risk: "high", remove: true },
-  { id: "camera", group: "Device", label: "Camera", risk: "mid", remove: true, note: "Tells people which phone or camera you own." },
-  { id: "lens", group: "Device", label: "Lens", risk: "mid", remove: true },
-  { id: "serial", group: "Device", label: "Serial numbers", risk: "mid", remove: true, note: "Unique to one device. Can link this photo to others from the same phone." },
-  { id: "software", group: "Device", label: "Software", risk: "mid", remove: true },
-  { id: "makernote", group: "Device", label: "Maker data", risk: "mid", remove: true, note: "Hidden manufacturer data. Can contain serial numbers and settings." },
-  { id: "owner", group: "Personal", label: "Name / copyright", risk: "mid", remove: true, note: "A name stored in the file." },
-  { id: "description", group: "Personal", label: "Description", risk: "mid", remove: true },
-  { id: "xmp", group: "Personal", label: "XMP data", risk: "mid", remove: true, note: "Added by editing apps. Can contain location, editing history or names." },
-  { id: "iptc", group: "Personal", label: "IPTC data", risk: "mid", remove: true, note: "Captions, keywords, names and places added by some apps." },
-  { id: "comment", group: "Personal", label: "Comment", risk: "mid", remove: true },
-  { id: "otherapp", group: "Personal", label: "Other app data", risk: "mid", remove: true, note: "Extra data written by an app or camera." },
-  { id: "datetime", group: "Time", label: "Taken", risk: "mid", remove: false, note: "Shows when you were at this place." },
-  { id: "thumbnail", group: "Image", label: "Preview image", risk: "mid", remove: true, note: "A small copy of the photo. If you cropped or edited it, this may still show the original." },
-  { id: "orientation", group: "Image", label: "Orientation", risk: "low", remove: false, note: "Removing this may show the photo sideways." },
-  { id: "settings", group: "Image", label: "Camera settings", risk: "low", remove: false },
-  { id: "technical", group: "Image", label: "Technical", risk: "low", remove: false },
-];
+let docs = [], cur = null, skipped = [];
 
-function classify(e) {
-  const t = e.tag;
-  if (e.ifd === "gps") return [1, 2, 3, 4].includes(t) ? "gps" : [5, 6].includes(t) ? "altitude" : [0x10, 0x11, 0x17, 0x18].includes(t) ? "direction" : [7, 0x1d].includes(t) ? "gpstime" : "gpsother";
-  if (e.ifd === "interop") return "technical";
-  if (t === 0x927c) return "makernote";
-  if (t === 0x10f || t === 0x110) return "camera";
-  if (t === 0xa433 || t === 0xa434 || t === 0xa432) return "lens";
-  if (t === 0xa431 || t === 0xa435 || t === 0xa420) return "serial";
-  if (t === 0xa430 || t === 0x13b || t === 0x8298) return "owner";
-  if (t === 0x131 || t === 0x13c) return "software";
-  if ([0x9003, 0x9004, 0x132, 0x9010, 0x9011, 0x9012, 0x9290, 0x9291, 0x9292].includes(t)) return "datetime";
-  if (t === 0x112) return "orientation";
-  if (t === 0x10e || t === 0x9286 || (t >= 0x9c9b && t <= 0x9c9f)) return "description";
-  if (e.ifd === "exif") return "settings";
-  return "technical";
+function fillPresets(sel, value) {
+  sel.innerHTML = Object.entries(PRESETS).map(([k, p]) => `<option value="${k}">${p.label}</option>`).join("");
+  sel.value = value;
 }
 
-let state = null;
-
-// ---------- reading a file ----------
-async function open(file) {
+// ---------- opening files ----------
+async function openFiles(files, append = false) {
+  files = [...files];
   $("#error").hidden = true;
-  try {
-    const buf = await file.arrayBuffer();
-    const segs = readSegments(buf);
-    const exSeg = segs.find(s => s.kind === "exif");
-    const ex = exSeg ? parseExif(exSeg) : null;
-    const entries = ex ? allEntries(ex.ifd0) : [];
-    const byItem = {};
-    for (const e of entries) (byItem[classify(e)] ||= { entries: [] }).entries.push(e);
-    if (ex?.ifd1 && ex.thumb) byItem.thumbnail = { entries: ex.ifd1.entries, thumb: ex.thumb };
-    for (const s of segs) if (["xmp", "iptc", "comment", "otherapp"].includes(s.kind)) (byItem[s.kind] ||= { segs: [] }).segs.push(s);
-    const items = ITEMS.filter(i => byItem[i.id]).map(i => ({ ...i, ...byItem[i.id], on: i.remove, text: describe(i.id, byItem[i.id], ex?.le) }));
-    state = { file, buf, segs, ex, items, origUrl: URL.createObjectURL(file), cleanUrl: null, view: "orig" };
-    render();
-  } catch (err) {
-    $("#error").textContent = err.message || "Couldn't read this file.";
-    $("#error").hidden = false;
+  if (!append) { docs = []; skipped = []; }
+  const preset = savedPreset();
+  for (const f of files) {
+    try {
+      if (!/\.jpe?g$/i.test(f.name) && f.type !== "image/jpeg") throw new Error("Only JPEG photos are supported for now.");
+      const d = await analyze(f); applyPreset(d, preset); docs.push(d);
+    } catch (e) { skipped.push({ name: f.name, why: e.message }); }
   }
+  if (!docs.length) { view("start"); $("#error").textContent = skipped.map(s => `${s.name}: ${s.why}`).join(" "); $("#error").hidden = false; return; }
+  if (docs.length === 1 && !skipped.length && !append) openDetail(docs[0]); else renderBatch();
 }
 
-// ---------- turning raw values into readable text ----------
-const get = (it, tag, le) => { const e = it.entries?.find(x => x.tag === tag); return e ? value(e, le) : undefined; };
-function dms(v, ref) { if (!Array.isArray(v)) return null; const d = v[0] + (v[1] || 0) / 60 + (v[2] || 0) / 3600; return ref === "S" || ref === "W" ? -d : d; }
-const kb = n => n < 1024 ? n + " bytes" : n < 1048576 ? (n / 1024).toFixed(1) + " KB" : (n / 1048576).toFixed(2) + " MB";
-function compass(deg) { return ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"][Math.round(deg / 45) % 8]; }
-function exifDate(s) {
-  const m = /^(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d):(\d\d)/.exec(s || ""); if (!m) return s;
-  const d = new Date(Date.UTC(+m[1], m[2] - 1, +m[3]));
-  return `${d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}, ${m[4]}:${m[5]}:${m[6]}`;
+// ---------- batch ----------
+function verdictTag(s) { const v = VERDICT[s.level]; return `<span class="verdict ${v.cls}">${v.label}</span>`; }
+function renderBatch() {
+  view("batch");
+  const n = docs.length, loc = docs.filter(d => d.lat != null).length, dev = docs.filter(d => d.facts.serials.length || d.facts.camera?.length).length;
+  $("#bTitle").textContent = `${n} photo${n === 1 ? "" : "s"} checked`;
+  const parts = [];
+  parts.push(loc ? `<em>${loc} of ${n} contain${loc === 1 ? "s" : ""} the location where ${loc === 1 ? "it was" : "they were"} taken.</em>` : "None of them contain a location.");
+  if (dev) parts.push(`${dev} identif${dev === 1 ? "ies" : "y"} the device.`);
+  if (skipped.length) parts.push(`Skipped ${skipped.length} file${skipped.length === 1 ? "" : "s"} that ${skipped.length === 1 ? "isn't a JPEG photo" : "aren't JPEG photos"}: ${skipped.map(s => esc(s.name)).join(", ")}.`);
+  $("#bSub").innerHTML = parts.join(" ");
+  fillPresets($("#bPreset"), docs.every(d => d.preset === docs[0].preset) ? docs[0].preset : "custom");
+  $("#bRename").checked = docs.some(d => d.rename);
+  $("#bRows").innerHTML = docs.map((d, i) => `<tr><td><img src="${d.origUrl}" alt=""></td><td class="nm">${esc(d.file.name)}<span>${kb(d.file.size)}</span></td>
+    <td>${verdictTag(story(d, false))}</td><td>${verdictTag(story(d, true))}</td><td><button class="lnk" data-open="${i}">Review</button></td></tr>`).join("");
+  $("#bRows").querySelectorAll("[data-open]").forEach(b => b.onclick = () => openDetail(docs[+b.dataset.open]));
+  $("#bProof").textContent = "";
 }
-function describe(id, it, le) {
-  const str = tags => tags.map(t => get(it, t, le)).filter(v => typeof v === "string" && v).join(" · ");
-  const n = it.entries?.length || 0, fields = n === 1 ? "1 field" : n + " fields";
-  switch (id) {
-    case "gps": {
-      const lat = dms(get(it, 2, le), get(it, 1, le)), lon = dms(get(it, 4, le), get(it, 3, le));
-      if (lat == null || lon == null || (lat === 0 && lon === 0)) return { v: fields };
-      const ll = `${Math.abs(lat).toFixed(5)}° ${lat < 0 ? "S" : "N"}, ${Math.abs(lon).toFixed(5)}° ${lon < 0 ? "W" : "E"}`;
-      return { v: ll, link: `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=17/${lat}/${lon}`, n: "Points to an exact spot. If taken at home, this is your address.", risk: true };
-    }
-    case "altitude": { const a = get(it, 6, le); return typeof a === "number" ? { v: `${Math.round(a)} m${get(it, 5, le)?.[0] === 1 ? " below sea level" : ""}` } : { v: fields }; }
-    case "direction": { const d = get(it, 0x11, le); return typeof d === "number" ? { v: `${Math.round(d)}° (${compass(d)})`, n: "Which way the camera was facing." } : { v: fields }; }
-    case "gpstime": { const d = get(it, 0x1d, le), t = get(it, 7, le); return { v: [d, Array.isArray(t) ? t.map(x => String(Math.floor(x)).padStart(2, "0")).join(":") + " UTC" : ""].filter(Boolean).join(" ") || fields }; }
-    case "camera": return { v: str([0x10f, 0x110]) || fields };
-    case "lens": return { v: str([0xa434, 0xa433]) || fields };
-    case "serial": return { v: str([0xa431, 0xa435, 0xa420]) || fields };
-    case "owner": return { v: str([0x13b, 0xa430, 0x8298]) || fields };
-    case "software": return { v: str([0x131, 0x13c]) || fields };
-    case "description": return { v: str([0x10e]) || fields };
-    case "datetime": {
-      const t = get(it, 0x9003, le) || get(it, 0x132, le) || get(it, 0x9004, le), off = get(it, 0x9011, le) || get(it, 0x9010, le);
-      return { v: t ? `${exifDate(t)}${off ? ` (UTC${off})` : ""}` : fields };
-    }
-    case "orientation": { const o = get(it, 0x112, le); return { v: ["", "Normal", "Mirrored", "Rotate 180°", "Mirrored, rotate 180°", "Mirrored, rotate 90°", "Rotate 90° clockwise", "Mirrored, rotate 270°", "Rotate 90° anticlockwise"][o] || "Normal" }; }
-    case "settings": {
-      const parts = [], f = get(it, 0x829d, le), e = get(it, 0x829a, le), iso = get(it, 0x8827, le), fl = get(it, 0x920a, le);
-      if (f) parts.push(`ƒ/${+f.toFixed(1)}`); if (e) parts.push(e >= 1 ? `${e} s` : `1/${Math.round(1 / e)} s`);
-      if (iso) parts.push(`ISO ${Array.isArray(iso) ? iso[0] : iso}`); if (fl) parts.push(`${+fl.toFixed(1)} mm`);
-      return { v: parts.join(", ") || fields, n: parts.length ? `${fields} in total` : "" };
-    }
-    case "technical": return { v: fields, n: "Resolution, colour space and similar." };
-    case "makernote": return { v: kb(it.entries.reduce((s, e) => s + e.raw.length, 0)) };
-    case "thumbnail": return { v: kb(it.thumb.length), thumb: URL.createObjectURL(new Blob([it.thumb], { type: "image/jpeg" })) };
-    case "comment": return { v: it.segs.map(s => new TextDecoder().decode(s.data)).join(" ").slice(0, 200) };
-    default: return { v: kb(it.segs.reduce((s, x) => s + x.raw.length, 0)) };
+$("#bPreset").onchange = e => { const p = e.target.value; rememberPreset(p); docs.forEach(d => applyPreset(d, p)); renderBatch(); };
+$("#bRename").onchange = e => { docs.forEach(d => d.rename = e.target.checked); };
+$("#bAdd").onclick = () => { $("#file").dataset.append = "1"; $("#file").click(); };
+$("#bZip").onclick = async () => {
+  const btn = $("#bZip"); btn.disabled = true; btn.textContent = "Preparing…";
+  const files = [], used = new Set(); let ok = 0;
+  for (const [i, d] of docs.entries()) {
+    const blob = build(d); if (await verify(d, blob)) ok++;
+    let name = outName(d, d.rename ? i + 1 : 0); while (used.has(name)) name = name.replace(/(\.jpg)$/, "-" + i + "$1"); used.add(name);
+    files.push({ name, blob });
   }
-}
+  download(await makeZip(files), "unpinned-photos.zip");
+  $("#bProof").innerHTML = ok === docs.length ? `<b class="good-t">All ${ok} pictures verified unchanged.</b> Their image data fingerprints match the originals.` : `<b class="bad-t">${docs.length - ok} picture(s) failed the check.</b> Please report this.`;
+  btn.disabled = false; btn.textContent = "Download all as ZIP";
+};
 
-// ---------- page ----------
-function render() {
-  const { items, file } = state;
-  $("#start").hidden = true; $("#result").hidden = false;
-  $("#fname").textContent = file.name;
-  const total = items.reduce((s, i) => s + (i.id === "thumbnail" ? 1 : i.entries?.length || i.segs?.length || 1), 0);
-  const loc = items.filter(i => i.group === "Location").length;
-  if (!items.length) {
-    $("#title").textContent = "This photo has no hidden metadata.";
-    $("#sub").innerHTML = "There's nothing to remove. It's safe to share as it is.";
-  } else {
-    $("#title").textContent = `This photo has ${total} metadata field${total === 1 ? "" : "s"}.`;
-    $("#sub").innerHTML = (loc ? `<em>${loc} of them ${loc === 1 ? "reveals" : "reveal"} where it was taken.</em> ` : "No location data found. ") + "Tick what you want removed.";
-  }
+// ---------- single photo ----------
+function openDetail(d) {
+  cur = d; cur.view = "orig";
+  view("result");
+  $("#backWrap").hidden = docs.length < 2;
+  $("#fname").textContent = d.file.name;
+  fillPresets($("#preset"), d.preset);
+  const total = d.items.reduce((s, i) => s + (i.id === "thumbnail" ? 1 : i.entries?.length || i.segs?.length || 1), 0);
+  $("#title").textContent = d.items.length ? `This photo has ${total} metadata field${total === 1 ? "" : "s"}.` : "This photo has no hidden metadata.";
+  renderList();
+}
+function renderList() {
+  const d = cur;
   let html = "", group = "";
-  items.forEach((it, k) => {
+  d.items.forEach((it, k) => {
     if (it.group !== group) { group = it.group; html += `<h2>${group}</h2>`; }
-    const t = it.text, note = t.n || it.note;
-    html += `<label class="r${it.on ? " on" : ""}" data-k="${k}"><input type="checkbox"${it.on ? " checked" : ""}><span class="k">${esc(it.label)}</span>
+    const t = it.text, note = t.n || it.note, gone = it.choice === "remove", multi = it.modes.length > 2;
+    const ctrl = multi ? `<span class="modes">${it.modes.map(m => `<button data-k="${k}" data-m="${m}" class="${it.choice === m ? "on" : ""}">${MODE_LABEL[m]}</button>`).join("")}</span>` : "";
+    html += `<label class="r${gone ? " on" : ""}${multi ? " multi" : ""}" data-k="${k}">${multi ? "<span></span>" : `<input type="checkbox"${gone ? " checked" : ""}>`}<span class="k">${esc(it.label)}</span>
       <span class="v"><span class="t">${esc(t.v)}</span>${t.link ? `<a href="${t.link}" target="_blank" rel="noopener">map</a>` : ""}
-      ${note ? `<span class="n${it.risk === "high" || t.risk ? " risk" : ""}">${esc(note)}</span>` : ""}${t.thumb ? `<img src="${t.thumb}" alt="Embedded preview">` : ""}</span></label>`;
+      ${t.place ? `<span class="n">${esc(t.place)}</span>` : ""}
+      ${note ? `<span class="n${it.risk === "high" || t.risk ? " risk" : ""}">${esc(note)}</span>` : ""}
+      ${t.modeNote?.[it.choice] ? `<span class="n">${esc(t.modeNote[it.choice])}</span>` : ""}
+      ${t.thumb ? `<img src="${t.thumb}" alt="Embedded preview">` : ""}${ctrl}</span></label>`;
   });
   $("#list").innerHTML = html;
-  $("#list").querySelectorAll(".r input").forEach(cb => cb.onchange = () => {
-    const row = cb.closest(".r"); items[+row.dataset.k].on = cb.checked; row.classList.toggle("on", cb.checked); update();
-  });
-  $("#save").hidden = $("#all").hidden = !items.length;
+  $("#list").querySelectorAll(".r input").forEach(cb => cb.onchange = () => setChoice(+cb.closest(".r").dataset.k, cb.checked ? "remove" : "keep"));
+  $("#list").querySelectorAll(".modes button").forEach(b => b.onclick = e => { e.preventDefault(); setChoice(+b.dataset.k, b.dataset.m); });
   update();
 }
+function setChoice(k, m) {
+  cur.items[k].choice = m; cur.preset = "custom"; $("#preset").value = "custom";
+  saveCustom(cur.items); renderList();
+}
+$("#preset").onchange = e => { rememberPreset(e.target.value); applyPreset(cur, e.target.value); renderList(); };
+$("#rename").onchange = e => { cur.rename = e.target.checked; update(); };
 
 let updateId = 0;
 async function update() {
-  const id = ++updateId, { items, segs, ex, file } = state;
-  const off = new Set(items.filter(i => i.on).map(i => i.id));
-  $("#count").textContent = items.length ? `${off.size} of ${items.length} selected` : "";
-  $("#all").textContent = off.size === items.length ? "Select none" : "Select all";
-  const blob = buildClean(segs, ex, e => !off.has(classify(e)), !off.has("thumbnail"), kind => off.has(kind));
-  if (state.cleanUrl) URL.revokeObjectURL(state.cleanUrl);
-  state.clean = blob; state.cleanUrl = URL.createObjectURL(blob);
-  $("#fsize").textContent = `${kb(file.size)} → ${kb(blob.size)}`;
-  const cleanSegs = readSegments(await blob.arrayBuffer());
-  const [a, b] = await Promise.all([imageFingerprint(segs), imageFingerprint(cleanSegs)]);
-  const px = await comparePixels(state.origUrl, state.cleanUrl);
+  const id = ++updateId, d = cur;
+  const removing = d.items.filter(i => i.choice !== "keep").length;
+  $("#count").textContent = d.items.length ? `${removing} of ${d.items.length} removed or reduced` : "";
+  for (const [k, s] of [["Now", story(d, false)], ["After", story(d, true)]]) {
+    const v = VERDICT[s.level]; $("#v" + k).textContent = v.label; $("#v" + k).className = "verdict " + v.cls; $("#s" + k).textContent = s.text;
+  }
+  $("#rename").checked = d.rename;
+  $("#newname").textContent = outName(d, docs.length > 1 ? docs.indexOf(d) + 1 : 0);
+  $("#rnwhy").textContent = revealingName(d.file.name) ? `The name “${d.file.name}” shows when the photo was taken.` : "";
+  const blob = build(d);
+  if (d.cleanUrl) URL.revokeObjectURL(d.cleanUrl);
+  d.clean = blob; d.cleanUrl = URL.createObjectURL(blob);
+  $("#fsize").textContent = `${kb(d.file.size)} → ${kb(blob.size)}`;
+  const b = await imageFingerprint(readSegments(await blob.arrayBuffer()));
+  const px = await comparePixels(d.origUrl, d.cleanUrl);
   if (id !== updateId) return;
-  state.px = px;
-  const same = a === b && px.changed === 0;
+  d.px = px;
+  const a = d.imageHash, same = a === b && px.changed === 0;
   $("#proof").innerHTML = same
     ? `<b>Picture unchanged.</b> ${px.total.toLocaleString("en")} of ${px.total.toLocaleString("en")} pixels are identical, and the image data is copied byte for byte. Only metadata is removed.<code>image data sha-256 &nbsp;${a.slice(0, 6)}…${a.slice(-6)} = ${b.slice(0, 6)}…${b.slice(-6)}</code>`
-    : `<b class="bad">The picture differs.</b> ${px.changed.toLocaleString("en")} pixels changed. Please report this.`;
-  show(state.view);
+    : `<b class="bad-t">The picture differs.</b> ${px.changed.toLocaleString("en")} pixels changed. Please report this.`;
+  show(d.view);
 }
 
 async function decode(url) {
@@ -186,41 +143,79 @@ async function comparePixels(u1, u2) {
   for (let i = 0; i < a.data.length; i += 4) if (a.data[i] !== b.data[i] || a.data[i + 1] !== b.data[i + 1] || a.data[i + 2] !== b.data[i + 2]) changed++;
   return { total, changed, a, b };
 }
-
 function show(v) {
-  state.view = v;
+  cur.view = v;
   document.querySelectorAll(".seg button").forEach(b => b.classList.toggle("on", b.dataset.v === v));
   const img = $("#img"), cv = $("#diff");
-  if (v === "diff") {
-    const { a, b } = state.px; cv.width = a.width; cv.height = a.height;
+  if (v === "diff" && cur.px) {
+    const { a, b } = cur.px; cv.width = a.width; cv.height = a.height;
     const out = new ImageData(a.width, a.height);
     for (let i = 0; i < a.data.length; i += 4) { const d = Math.min(255, 20 * (Math.abs(a.data[i] - b.data[i]) + Math.abs(a.data[i + 1] - b.data[i + 1]) + Math.abs(a.data[i + 2] - b.data[i + 2]))); out.data[i] = d; out.data[i + 1] = d * 0.2; out.data[i + 2] = d * 0.1; out.data[i + 3] = 255; }
     cv.getContext("2d").putImageData(out, 0, 0);
     img.hidden = true; cv.hidden = false;
-    $("#diffnote").textContent = state.px.changed ? "Red marks pixels that changed between the original and the cleaned photo." : "All black: not a single pixel differs between the original and the cleaned photo.";
+    $("#diffnote").textContent = cur.px.changed ? "Red marks pixels that changed between the original and the cleaned photo." : "All black: not a single pixel differs between the original and the cleaned photo.";
     $("#diffnote").hidden = false;
   } else {
-    img.src = v === "clean" ? state.cleanUrl : state.origUrl;
+    img.src = v === "clean" ? cur.cleanUrl : cur.origUrl;
     img.hidden = false; cv.hidden = true; $("#diffnote").hidden = true;
   }
 }
+document.querySelectorAll(".seg button").forEach(b => b.onclick = () => show(b.dataset.v));
+function download(blob, name) { const a = document.createElement("a"), u = URL.createObjectURL(blob); a.href = u; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 5000); }
+$("#save").onclick = () => download(cur.clean, $("#newname").textContent);
+$("#back").onclick = () => renderBatch();
+$("#again").onclick = () => { view("start"); $("#file").value = ""; };
 
-function download() {
-  const a = document.createElement("a");
-  a.href = state.cleanUrl; a.download = state.file.name.replace(/(\.jpe?g)?$/i, "-clean.jpg");
-  a.click();
+// ---------- compare two photos ----------
+const pair = [null, null];
+function cmpRows(a, b) {
+  const f = d => d.facts;
+  return [
+    ["Serial number", f(a).serials.join(", "), f(b).serials.join(", "), f(a).serials.some(x => f(b).serials.includes(x))],
+    ["Camera", f(a).camera?.join(" "), f(b).camera?.join(" ")],
+    ["Lens", f(a).lens, f(b).lens],
+    ["Software", f(a).software, f(b).software],
+    ["Owner name", f(a).owner, f(b).owner],
+    ["Place", a.place && `${a.place.name}, ${a.place.country}`, b.place && `${b.place.name}, ${b.place.country}`],
+  ].map(([k, x, y, s]) => ({ k, x: x || "", y: y || "", same: s ?? (!!x && x === y) }));
 }
+function renderCompare() {
+  const [a, b] = pair;
+  document.querySelectorAll(".pair .drop").forEach((el, i) => {
+    const d = pair[i];
+    el.classList.toggle("filled", !!d);
+    el.querySelector("strong").textContent = d ? d.file.name : i ? "Second photo" : "First photo";
+    el.querySelector("span").textContent = d ? "click to change" : "click or drop";
+  });
+  if (!a || !b) { $("#cmpOut").innerHTML = ""; return; }
+  const rows = cmpRows(a, b), serial = rows[0], cam = rows[1];
+  let verdict;
+  if (serial.same) verdict = `<b class="verdict bad">Same device</b> Both photos carry the same serial number <code>${esc(pair[0].facts.serials.find(x => pair[1].facts.serials.includes(x)))}</code>. Anyone who has both can tell they came from the same phone, and probably the same person.`;
+  else if (serial.x && serial.y) verdict = `<b class="verdict good">Different devices</b> The serial numbers don't match.`;
+  else if (cam.same) verdict = `<b class="verdict warn">Same camera model</b> There are no serial numbers to compare, so these could be from the same phone or just the same model.`;
+  else verdict = `<b class="verdict good">Nothing links them</b> The photos share no identifying details.`;
+  $("#cmpOut").innerHTML = `<p class="cmpv">${verdict}</p><table class="files cmp"><thead><tr><th></th><th>${esc(a.file.name)}</th><th>${esc(b.file.name)}</th><th></th></tr></thead><tbody>
+    ${rows.map(r => `<tr><td class="k">${r.k}</td><td>${esc(r.x) || '<span class="dim">none</span>'}</td><td>${esc(r.y) || '<span class="dim">none</span>'}</td><td>${r.same ? '<span class="verdict bad">match</span>' : ""}</td></tr>`).join("")}</tbody></table>
+    <p class="small">Removing <b>Serial numbers</b> with Unpinned breaks this link.</p>`;
+}
+async function setPair(i, f) { try { pair[i] = await analyze(f); } catch { pair[i] = null; } renderCompare(); }
+document.querySelectorAll(".pair .drop").forEach((el, i) => {
+  const inp = el.querySelector("input");
+  inp.onchange = () => inp.files[0] && setPair(i, inp.files[0]);
+  el.addEventListener("dragover", e => { e.preventDefault(); e.stopPropagation(); });
+  el.addEventListener("drop", e => { e.preventDefault(); e.stopPropagation(); if (e.dataTransfer.files[0]) setPair(i, e.dataTransfer.files[0]); });
+});
+$("#navCompare").onclick = () => { view("compare"); renderCompare(); };
+$("#cmpSample").onclick = async () => {
+  const get = async n => new File([await (await fetch(n)).blob()], n, { type: "image/jpeg" });
+  await setPair(0, await get("sample.jpg")); await setPair(1, await get("sample-2.jpg"));
+};
 
 // ---------- wiring ----------
 const drop = $("#drop");
-$("#file").onchange = e => e.target.files[0] && open(e.target.files[0]);
+$("#file").onchange = e => { const app = e.target.dataset.append === "1"; e.target.dataset.append = ""; if (e.target.files.length) openFiles(e.target.files, app); e.target.value = ""; };
 ["dragenter", "dragover"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add("over"); }));
-["dragleave", "drop"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove("over"); }));
-drop.addEventListener("drop", e => e.dataTransfer.files[0] && open(e.dataTransfer.files[0]));
+["dragleave", "drop"].forEach(t => drop.addEventListener(t, () => drop.classList.remove("over")));
 document.addEventListener("dragover", e => e.preventDefault());
-document.addEventListener("drop", e => { e.preventDefault(); if (e.dataTransfer.files[0]) open(e.dataTransfer.files[0]); });
-$("#sample").onclick = async () => { const r = await fetch("sample.jpg"); open(new File([await r.blob()], "sample.jpg", { type: "image/jpeg" })); };
-document.querySelectorAll(".seg button").forEach(b => b.onclick = () => show(b.dataset.v));
-$("#save").onclick = download;
-$("#all").onclick = () => { const all = state.items.some(i => !i.on); state.items.forEach(i => i.on = all); render(); };
-$("#again").onclick = () => { $("#result").hidden = true; $("#start").hidden = false; $("#file").value = ""; };
+document.addEventListener("drop", e => { e.preventDefault(); if ($("#compare").hidden && e.dataTransfer.files.length) openFiles(e.dataTransfer.files, !$("#batch").hidden); });
+$("#sample").onclick = async () => { const r = await fetch("sample.jpg"); openFiles([new File([await r.blob()], "IMG_20261102_184207.jpg", { type: "image/jpeg" })]); };

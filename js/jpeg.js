@@ -93,7 +93,7 @@ export function value(e, le) {
 }
 const num = (e, le) => { const v = value(e, le); return Array.isArray(v) ? v[0] : v; };
 
-// Rebuilds the EXIF block, keeping only entries for which keep(entry) is true.
+// Rebuilds the EXIF block. keep(entry) returns true (keep), false (drop) or {raw, count, type} (replace the value).
 export function writeExif(ex, keep, keepThumb) {
   const { le } = ex, bytes = [];
   const w16 = (o, v) => { if (le) { bytes[o] = v & 255; bytes[o + 1] = v >> 8 & 255; } else { bytes[o] = v >> 8 & 255; bytes[o + 1] = v & 255; } };
@@ -102,7 +102,8 @@ export function writeExif(ex, keep, keepThumb) {
     if (!ifd) return null;
     const subs = {};
     for (const [tag, s] of Object.entries(ifd.subs)) { const f = filter(s); if (f) subs[tag] = f; }
-    const entries = ifd.entries.filter(keep);
+    const entries = [];
+    for (const e of ifd.entries) { const k = keep(e); if (k === true) entries.push(e); else if (k) entries.push({ ...e, ...k }); }
     return entries.length || Object.keys(subs).length ? { entries, subs } : null;
   };
   function put(ifd, extra = []) {
@@ -158,3 +159,11 @@ export async function imageFingerprint(segs) {
   const h = new Uint8Array(await crypto.subtle.digest("SHA-256", all));
   return [...h].map(x => x.toString(16).padStart(2, "0")).join("");
 }
+
+// Helpers to build replacement values in the file's byte order.
+export function rationals(nums, le, den = 1000000) {
+  const b = new Uint8Array(nums.length * 8), dv = new DataView(b.buffer);
+  nums.forEach((n, i) => { dv.setUint32(i * 8, Math.round(n * den), le); dv.setUint32(i * 8 + 4, den, le); });
+  return { raw: b, count: nums.length, type: 5 };
+}
+export function asciiValue(s) { const b = new Uint8Array(s.length + 1); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i) & 255; return { raw: b, count: b.length, type: 2 }; }

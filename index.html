@@ -8,27 +8,40 @@
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
-<header class="bar"><a class="name" href="./">Unpinned</a><span>Runs in your browser. Your photo is not uploaded.</span></header>
+<header class="bar"><a class="name" href="./">Unpinned</a><nav><button id="navCompare" class="lnk quiet">Compare two photos</button><span>Runs in your browser. Nothing is uploaded.</span></nav></header>
 
 <main id="start" class="start">
-  <h1>See what your photo says about you,<br>and remove what you don't want to share.</h1>
+  <h1>See what your photos say about you,<br>and remove what you don't want to share.</h1>
   <p class="lead">Photos from phones usually carry hidden data: the exact place they were taken, the phone's model and serial number, and the date and time. Unpinned shows you all of it and lets you choose what to keep.</p>
   <label id="drop" class="drop">
-    <input id="file" type="file" accept="image/jpeg,.jpg,.jpeg" hidden>
-    <strong>Drop a JPEG photo here</strong>
-    <span>or click to choose a file</span>
+    <input id="file" type="file" accept="image/jpeg,.jpg,.jpeg" multiple hidden>
+    <strong>Drop JPEG photos here</strong>
+    <span>or click to choose. You can add many at once.</span>
   </label>
   <p class="small"><button id="sample" class="lnk">Try a sample photo</button> &nbsp;·&nbsp; The sample contains made-up location data.</p>
   <p id="error" class="error" hidden></p>
   <section class="facts">
-    <div><b>Nothing leaves your device.</b> The file is read and rewritten by this page. You can turn off your internet after it loads and it still works.</div>
+    <div><b>Nothing leaves your device.</b> Files are read and rewritten by this page. You can turn off your internet after it loads and it still works.</div>
     <div><b>The picture is never re-saved.</b> Only the hidden data is removed. Unpinned proves it by comparing every pixel and fingerprinting the image data.</div>
-    <div><b>You decide.</b> Private details are ticked for you, but you can keep anything you like, such as the date or camera settings.</div>
+    <div><b>You decide.</b> Private details are ticked for you, but you can keep anything, or keep just an approximate location or the date.</div>
   </section>
+</main>
+
+<main id="batch" class="page" hidden>
+  <div class="head">
+    <div><h1 id="bTitle"></h1><p id="bSub" class="lead"></p></div>
+  </div>
+  <div class="tools">
+    <label>For <select id="bPreset"></select></label>
+    <label class="chk"><input id="bRename" type="checkbox"> Rename files to photo-1.jpg, photo-2.jpg…</label>
+  </div>
+  <table class="files"><thead><tr><th></th><th>File</th><th>Now</th><th>After cleaning</th><th></th></tr></thead><tbody id="bRows"></tbody></table>
+  <div class="f"><span id="bProof"></span><div><button id="bAdd" class="lnk">Add more photos</button><button id="bZip" class="btn">Download all as ZIP</button></div></div>
 </main>
 
 <main id="result" class="w" hidden>
   <div class="ph">
+    <p class="small back" id="backWrap" hidden><button id="back" class="lnk">← All photos</button></p>
     <div class="seg" role="tablist"><button data-v="orig" class="on">Original</button><button data-v="clean">Cleaned</button><button data-v="diff">Difference</button></div>
     <div class="frame"><img id="img" alt="Your photo"><canvas id="diff" hidden></canvas></div>
     <p id="diffnote" class="small" hidden></p>
@@ -37,14 +50,30 @@
   </div>
   <div>
     <h1 id="title"></h1>
-    <p id="sub" class="lead"></p>
+    <div class="story">
+      <div class="srow"><span class="sl">Right now</span><div><b id="vNow" class="verdict"></b><p id="sNow"></p></div></div>
+      <div class="srow"><span class="sl">After cleaning</span><div><b id="vAfter" class="verdict"></b><p id="sAfter"></p></div></div>
+    </div>
+    <div class="tools"><label>For <select id="preset"></select></label></div>
     <div id="list"></div>
-    <div class="f"><span id="count"></span><div><button id="all" class="lnk">Select all</button><button id="save" class="btn">Download cleaned photo</button></div></div>
-    <p class="small"><button id="again" class="lnk">Check another photo</button></p>
+    <label class="chk rn"><input id="rename" type="checkbox"> <span>Rename to <code id="newname"></code><span id="rnwhy" class="n"></span></span></label>
+    <div class="f"><span id="count"></span><div><button id="save" class="btn">Download cleaned photo</button></div></div>
+    <p class="small"><button id="again" class="lnk">Check other photos</button></p>
   </div>
 </main>
 
-<footer>Unpinned handles JPEG photos. <a href="https://github.com/ShyamIITM/unpinned">Source code</a></footer>
+<main id="compare" class="page" hidden>
+  <h1>Did these two photos come from the same phone?</h1>
+  <p class="lead">Many phones write the same serial number into every photo they take. That means two photos shared separately can be linked to one person. Pick two photos to see what connects them.</p>
+  <div class="pair">
+    <label class="drop sm" data-slot="0"><input type="file" accept="image/jpeg,.jpg,.jpeg" hidden><strong>First photo</strong><span>click or drop</span></label>
+    <label class="drop sm" data-slot="1"><input type="file" accept="image/jpeg,.jpg,.jpeg" hidden><strong>Second photo</strong><span>click or drop</span></label>
+  </div>
+  <p class="small"><button id="cmpSample" class="lnk">Try with two sample photos</button></p>
+  <div id="cmpOut"></div>
+</main>
+
+<footer>Unpinned handles JPEG photos. Place names from <a href="https://www.geonames.org/">GeoNames</a> (CC BY 4.0). <a href="https://github.com/ShyamIITM/Unpinned">Source code</a></footer>
 <script type="module" src="js/app.js"></script>
 </body>
 </html>
