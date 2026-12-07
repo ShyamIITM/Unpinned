@@ -68,3 +68,10 @@ table.files{width:100%;border-collapse:collapse;margin-top:18px;font-size:14px}
 .cmpv{font-size:15px;margin:28px 0 0}.cmpv .verdict{margin-right:8px;font-size:14px}.cmpv code{font:13px "JetBrains Mono",monospace}
 .cmp td.k{color:#555;width:150px}.dim{color:#bbb}
 @media (max-width:980px){.page{padding:24px 20px}.pair{grid-template-columns:1fr}.bar nav span{display:none}.files th:nth-child(3),.files td:nth-child(3){display:none}}
+.types{font-size:13px;color:#777;letter-spacing:.3px;margin:-8px 0 20px}
+.frame video{width:100%;display:block;border-radius:4px;max-height:72vh;background:#000}
+.card{border:1px solid #e6e6e6;border-radius:6px;padding:28px 24px;background:#fafafa}
+.card .ty{font-size:12px;font-weight:600;color:#777;text-transform:uppercase;letter-spacing:.4px}
+.card .fn{font-size:18px;font-weight:600;margin:6px 0 2px;overflow-wrap:anywhere}.card .sz{color:#777;font-size:14px}
+.files .ext{width:56px;height:42px;border-radius:3px;background:#f2f2f2;display:grid;place-items:center;font-size:11px;font-weight:600;color:#666;text-transform:uppercase}
+.r.fixed{cursor:default}

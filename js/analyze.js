@@ -26,7 +26,7 @@ export const ITEMS = [
   { id: "settings", group: "Image", label: "Camera settings", risk: "low", def: "keep" },
   { id: "technical", group: "Image", label: "Technical", risk: "low", def: "keep" },
 ];
-export const MODE_LABEL = { remove: "Remove", keep: "Keep", approx: "Approximate", date: "Date only" };
+export const MODE_LABEL = { remove: "Remove", keep: "Keep", approx: "Approximate", date: "Date only", accept: "Accept all" };
 
 export const PRESETS = {
   recommended: { label: "Recommended", choose: it => it.def },
@@ -43,7 +43,16 @@ export function saveCustom(items) {
 }
 export function savedPreset() { try { return localStorage.getItem("unpinned.preset") || "recommended"; } catch { return "recommended"; } }
 export function rememberPreset(p) { try { localStorage.setItem("unpinned.preset", p); } catch {} }
-export function applyPreset(doc, p) { doc.preset = p; for (const it of doc.items) it.choice = PRESETS[p].choose(it); }
+export function applyPreset(doc, p) {
+  doc.preset = p;
+  for (const it of doc.items) {
+    let c = PRESETS[p].choose(it);
+    if (c === "remove" && !it.modes.includes("remove") && it.modes.includes("accept")) c = "accept";
+    if (c === "approx" && !it.modes.includes("approx")) c = "remove";
+    if (!it.modes.includes(c)) c = it.modes.includes(it.def) ? it.def : it.modes[0];
+    it.choice = c;
+  }
+}
 
 export function classify(e) {
   const t = e.tag;
@@ -202,6 +211,7 @@ export const VERDICT = {
   area: { label: "Reveals your rough area", cls: "warn" },
   person: { label: "Reveals your name", cls: "bad" },
   device: { label: "Identifies your device", cls: "warn" },
+  content: { label: "Contains hidden content", cls: "bad" },
   time: { label: "Shows only the date and time", cls: "good" },
   safe: { label: "Safe to share", cls: "good" },
 };
