@@ -1,7 +1,9 @@
 // Looks at the picture itself (not the metadata) for things that identify people:
 // faces, readable text such as emails and phone numbers, ID numbers, number plates and QR codes.
-// Everything runs on this device. The detection files are loaded only when the person asks for a check.
-const V = new URL("../vendor/", import.meta.url).href;
+// The detection runs on this device; the picture is never sent anywhere.
+// Detection libraries are loaded from the jsDelivr CDN, pinned to exact versions, only when a check is asked for.
+const CDN = "https://cdn.jsdelivr.net/npm/";
+const TESS = CDN + "tesseract.js@7.0.0/dist/", MP = CDN + "@mediapipe/tasks-vision@1.3.0/";
 
 // ---------- text patterns ----------
 const D = [[0,1,2,3,4,5,6,7,8,9],[1,2,3,4,0,6,7,8,9,5],[2,3,4,0,1,7,8,9,5,6],[3,4,0,1,2,8,9,5,6,7],[4,0,1,2,3,9,5,6,7,8],[5,9,8,7,6,0,4,3,2,1],[6,5,9,8,7,1,0,4,3,2],[7,6,5,9,8,2,1,0,4,3],[8,7,6,5,9,3,2,1,0,4],[9,8,7,6,5,4,3,2,1,0]];
@@ -52,19 +54,19 @@ export function matchText(lines) {
 let tess, faces, qr;
 async function ocrWorker() {
   if (tess) return tess;
-  const T = (await import(V + "tesseract/tesseract.esm.min.js")).default;
-  tess = await T.createWorker("eng", 1, { workerPath: V + "tesseract/worker.min.js", corePath: V + "tesseract/core/", langPath: V + "tesseract/lang/", workerBlobURL: false, gzip: true, cacheMethod: "none" });
+  const T = (await import(TESS + "tesseract.esm.min.js")).default;
+  tess = await T.createWorker("eng", 1, { workerPath: TESS + "worker.min.js", corePath: CDN + "tesseract.js-core@7.0.0/", langPath: CDN + "@tesseract.js-data/eng@1.0.0/4.0.0_best_int/", gzip: true });
   return tess;
 }
 async function faceDetector() {
   if (faces) return faces;
-  const { FilesetResolver, FaceDetector } = await import(V + "mediapipe/vision_bundle.mjs");
-  const fs = await FilesetResolver.forVisionTasks(V + "mediapipe/wasm");
-  faces = await FaceDetector.createFromOptions(fs, { baseOptions: { modelAssetPath: V + "mediapipe/blaze_face_short_range.tflite", delegate: "CPU" }, runningMode: "IMAGE", minDetectionConfidence: 0.5 });
+  const { FilesetResolver, FaceDetector } = await import(MP + "vision_bundle.mjs");
+  const fs = await FilesetResolver.forVisionTasks(MP + "wasm");
+  faces = await FaceDetector.createFromOptions(fs, { baseOptions: { modelAssetPath: "https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite", delegate: "CPU" }, runningMode: "IMAGE", minDetectionConfidence: 0.5 });
   return faces;
 }
 function loadQR() {
-  return qr ||= new Promise((res, rej) => { const s = document.createElement("script"); s.src = V + "jsQR.js"; s.onload = () => res(window.jsQR); s.onerror = rej; document.head.append(s); });
+  return qr ||= new Promise((res, rej) => { const s = document.createElement("script"); s.src = CDN + "jsqr@1.4.0/dist/jsQR.js"; s.onload = () => res(window.jsQR); s.onerror = rej; document.head.append(s); });
 }
 
 // ---------- the check ----------

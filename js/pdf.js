@@ -1,6 +1,6 @@
 // PDF: document properties, XMP, document ID, comments, attachments, scripts and earlier saved versions.
 // Page content is never changed; the page fingerprints before and after prove it.
-import { PDFDocument, PDFName, PDFDict, PDFArray, PDFRef, PDFStream, PDFString, PDFHexString } from "../vendor/pdf-lib.esm.min.js";
+import { PDFDocument, PDFName, PDFDict, PDFArray, PDFRef, PDFStream, PDFString, PDFHexString } from "https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.esm.min.js";
 import { sha256, short, latin1 } from "./files.js";
 import { concat } from "./png.js";
 import { revealingName } from "./analyze.js";
