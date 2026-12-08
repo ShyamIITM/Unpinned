@@ -10,11 +10,11 @@ Photos and videos from phones usually carry the place they were taken, the phone
 - **Checks the picture itself.** It finds faces, email addresses, phone numbers, card, Aadhaar and PAN numbers, number plates and QR codes in photos and screenshots, and can hide them. You can also drag a box over anything else. Hiding areas means the picture is saved again; the page says so and shows exactly which pixels changed.
 - **Batch and compare.** Clean many files at once into a ZIP, or check whether two photos came from the same phone.
 
-Supports JPEG, PNG, PDF, Word, Excel, PowerPoint, MP4 and MOV.
+Supports JPEG, PNG, HEIC (iPhone photos), AVIF, PDF, Word, Excel, PowerPoint, MP4 and MOV.
 
 ## Files
 - `js/jpeg.js`, `js/analyze.js`: JPEG/EXIF reading and rewriting
-- `js/png.js`, `js/pdf.js`, `js/office.js`, `js/video.js`: the other formats
+- `js/heic.js`, `js/png.js`, `js/pdf.js`, `js/office.js`, `js/video.js`: the other formats
 - `js/visible.js`: finding and hiding faces, text and QR codes in the picture
 - `js/app.js`: the interface
 - Libraries are loaded from the jsDelivr CDN at pinned versions: pdf-lib (MIT), tesseract.js (Apache-2.0), MediaPipe Tasks Vision (Apache-2.0) and jsQR (Apache-2.0)

@@ -13,7 +13,7 @@
 <main id="start" class="start">
   <h1>See what your files say about you,<br>and remove what you don't want to share.</h1>
   <p class="lead">Photos and videos from phones usually carry the exact place they were taken, the phone's model and serial number, and the date and time. Documents carry your name, your company, comments and sometimes text you deleted. Unpinned shows you all of it and lets you choose what to keep.</p>
-  <p class="types">JPEG · PNG · PDF · Word · Excel · PowerPoint · MP4 · MOV</p>
+  <p class="types">JPEG · PNG · HEIC · PDF · Word · Excel · PowerPoint · MP4 · MOV</p>
   <label id="drop" class="drop">
     <input id="file" type="file" multiple hidden>
     <strong>Drop photos, PDFs, Office files or videos here</strong>
@@ -74,8 +74,8 @@
   <h1>Did these two photos come from the same phone?</h1>
   <p class="lead">Many phones write the same serial number into every photo they take. That means two photos shared separately can be linked to one person. Pick two photos to see what connects them.</p>
   <div class="pair">
-    <label class="drop sm" data-slot="0"><input type="file" accept="image/jpeg,.jpg,.jpeg" hidden><strong>First photo</strong><span>click or drop</span></label>
-    <label class="drop sm" data-slot="1"><input type="file" accept="image/jpeg,.jpg,.jpeg" hidden><strong>Second photo</strong><span>click or drop</span></label>
+    <label class="drop sm" data-slot="0"><input type="file" accept="image/jpeg,image/heic,.jpg,.jpeg,.heic" hidden><strong>First photo</strong><span>click or drop</span></label>
+    <label class="drop sm" data-slot="1"><input type="file" accept="image/jpeg,image/heic,.jpg,.jpeg,.heic" hidden><strong>Second photo</strong><span>click or drop</span></label>
   </div>
   <p class="small"><button id="cmpSample" class="lnk">Try with two sample photos</button></p>
   <div id="cmpOut"></div>

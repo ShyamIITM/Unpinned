@@ -330,7 +330,7 @@ function renderCompare() {
     ${rows.map(r => `<tr><td class="k">${r.k}</td><td>${esc(r.x) || '<span class="dim">none</span>'}</td><td>${esc(r.y) || '<span class="dim">none</span>'}</td><td>${r.same ? '<span class="verdict bad">match</span>' : ""}</td></tr>`).join("")}</tbody></table>
     <p class="small">Removing <b>Serial numbers</b> with Unpinned breaks this link.</p>`;
 }
-async function setPair(i, f) { try { pair[i] = await analyze(f); } catch { pair[i] = null; } renderCompare(); }
+async function setPair(i, f) { try { const d = await open(f); pair[i] = d.facts ? d : null; } catch { pair[i] = null; } renderCompare(); }
 document.querySelectorAll(".pair .drop").forEach((el, i) => {
   const inp = el.querySelector("input");
   inp.onchange = () => inp.files[0] && setPair(i, inp.files[0]);
